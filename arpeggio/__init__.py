@@ -270,7 +270,7 @@ class ParsingExpression:
                 ">> Matching rule {}{} at position {} => {}".format(
                     name,
                     f" in {parser.in_rule}" if parser.in_rule else "",
-                    parser.position,
+                    parser._debug_position(parser.position),
                     parser.context(),
                 ),
                 1,
@@ -289,11 +289,17 @@ class ParsingExpression:
                 parser.position = new_pos
                 parser.cache_hits += 1
                 if parser.debug:
-                    parser.dprint(
-                        f"** Cache hit for [{name}, {c_pos}] = '{result}' "
-                        f": new_pos={new_pos}"
+                    end_position = parser._debug_position(new_pos)
+                    start_position = (
+                        c_pos if c_pos == new_pos else parser._debug_position(c_pos)
                     )
-                    parser.dprint(f"<<+ Matched rule {name} at position {new_pos}", -1)
+                    parser.dprint(
+                        f"** Cache hit for [{name}, {start_position}] = '{result}' "
+                        f": new_pos={end_position}"
+                    )
+                    parser.dprint(
+                        f"<<+ Matched rule {name} at position {end_position}", -1
+                    )
 
                 # If NoMatch is recorded at this position raise.
                 if result is NOMATCH_MARKER:
@@ -343,7 +349,7 @@ class ParsingExpression:
                         "- Not matched" if parser.position is c_pos else "+ Matched",
                         name,
                         f" in {parser.in_rule}" if parser.in_rule else "",
-                        parser.position,
+                        parser._debug_position(parser.position),
                         parser.context(),
                     ),
                     -1,
@@ -813,7 +819,7 @@ class Match(ParsingExpression):
                 "?? Try match rule {}{} at position {} => {}".format(
                     self.name,
                     f" in {parser.in_rule}" if parser.in_rule else "",
-                    parser.position,
+                    parser._debug_position(parser.position),
                     parser.context(),
                 )
             )
@@ -894,14 +900,15 @@ class RegExMatch(Match):
             matched = m.group()
             if parser.debug:
                 parser.dprint(
-                    f"++ Match '{matched}' at {c_pos} => '{parser.context(len(matched))}'"
+                    f"++ Match '{matched}' at {parser._debug_position(c_pos)} => "
+                    f"'{parser.context(len(matched))}'"
                 )
             parser.position += len(matched)
             if matched:
                 return Terminal(self, c_pos, matched, extra_info=m)
         else:
             if parser.debug:
-                parser.dprint(f"-- NoMatch at {c_pos}")
+                parser.dprint(f"-- NoMatch at {parser._debug_position(c_pos)}")
             parser._nm_raise(self, c_pos, parser)
 
 
@@ -937,7 +944,7 @@ class StrMatch(Match):
         if match:
             if parser.debug:
                 parser.dprint(
-                    f"++ Match '{self.to_match}' at {c_pos} => "
+                    f"++ Match '{self.to_match}' at {parser._debug_position(c_pos)} => "
                     f"'{parser.context(len(self.to_match))}'"
                 )
             parser.position += len(self.to_match)
@@ -949,7 +956,8 @@ class StrMatch(Match):
         else:
             if parser.debug:
                 parser.dprint(
-                    f"-- No match '{self.to_match}' at {c_pos} => "
+                    f"-- No match '{self.to_match}' at "
+                    f"{parser._debug_position(c_pos)} => "
                     f"'{parser.context(len(self.to_match))}'"
                 )
             parser._nm_raise(self, c_pos, parser)
@@ -1720,6 +1728,9 @@ class Parser(DebugPrinter):
         """
         Parses input and produces parse tree.
 
+        Debug trace locations include the zero-based offset and one-based line
+        and column.
+
         Args:
             _input(str): An input string to parse.
             file_name(str): If input is loaded from file this can be
@@ -1906,6 +1917,10 @@ class Parser(DebugPrinter):
             if self.input[self.line_ends[line - 1]] in "\n\r":
                 col -= 1
         return line + 1, col + 1
+
+    def _debug_position(self, pos: int) -> str:
+        line, col = self.pos_to_linecol(pos)
+        return f"{pos} (line {line}, col {col})"
 
     def context(self, length: int | None = None, position: int | None = None) -> str:
         """
